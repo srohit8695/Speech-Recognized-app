@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,11 +32,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.speechrecognitionapp.ui.theme.SpeechRecognitionAppTheme
 import java.util.Locale
+
+private const val TAG = "SpeechRecognizer"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +84,7 @@ fun SpeechToTextScreen() {
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        Log.d(TAG, "Permission result: isGranted=$isGranted")
         if (isGranted) {
             startListening(
                 context = context,
@@ -111,6 +116,7 @@ fun SpeechToTextScreen() {
     // Clean up SpeechRecognizer when Composable leaves composition
     DisposableEffect(Unit) {
         onDispose {
+            Log.d(TAG, "DisposableEffect: Destroying SpeechRecognizer")
             speechRecognizer?.destroy()
             speechRecognizer = null
         }
@@ -200,6 +206,7 @@ fun SpeechToTextScreen() {
                         )
                         if (displayText.isNotEmpty()) {
                             IconButton(onClick = {
+                                Log.d(TAG, "Clear Text clicked")
                                 baseText = ""
                                 partialText = ""
                             }) {
@@ -245,6 +252,7 @@ fun SpeechToTextScreen() {
             ) {
                 Button(
                     onClick = {
+                        Log.d(TAG, "Start Listening button clicked")
                         val permissionCheck = ContextCompat.checkSelfPermission(
                             context,
                             Manifest.permission.RECORD_AUDIO
@@ -268,6 +276,7 @@ fun SpeechToTextScreen() {
                                 }
                             )
                         } else {
+                            Log.d(TAG, "Requesting RECORD_AUDIO permission")
                             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     },
@@ -284,6 +293,7 @@ fun SpeechToTextScreen() {
 
                 OutlinedButton(
                     onClick = {
+                        Log.d(TAG, "Stop Listening button clicked")
                         speechRecognizer?.stopListening()
                         isListening = false
                         statusText = "Ready"
@@ -301,6 +311,7 @@ fun SpeechToTextScreen() {
             // Clear Button
             OutlinedButton(
                 onClick = {
+                    Log.d(TAG, "Clear Text button clicked")
                     baseText = ""
                     partialText = ""
                 },
@@ -329,6 +340,7 @@ private fun startListening(
     onError: (String) -> Unit
 ) {
     if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        Log.e(TAG, "Speech Recognition is NOT available on this device")
         Toast.makeText(
             context,
             "Speech Recognition is not available on this device",
@@ -339,37 +351,48 @@ private fun startListening(
     }
 
     val recognizer = speechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
+        Log.d(TAG, "Created new SpeechRecognizer instance")
         onRecognizerCreated(it)
     }
 
     recognizer.setRecognitionListener(object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            Log.d(TAG, "RecognitionListener -> onReadyForSpeech")
             onStatusChanged("Ready for speech")
             onListeningChanged(true)
         }
 
         override fun onBeginningOfSpeech() {
+            Log.d(TAG, "RecognitionListener -> onBeginningOfSpeech")
             onStatusChanged("Listening...")
             onListeningChanged(true)
         }
 
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) {
+            // Uncomment if detailed audio level logs are required:
+//             Log.v(TAG, "RecognitionListener -> onRmsChanged: rmsdB=$rmsdB")
+        }
 
-        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onBufferReceived(buffer: ByteArray?) {
+            Log.d(TAG, "RecognitionListener -> onBufferReceived: bufferSize=${buffer?.size ?: 0}")
+        }
 
         override fun onEndOfSpeech() {
+            Log.d(TAG, "RecognitionListener -> onEndOfSpeech")
             onStatusChanged("Processing speech...")
             onListeningChanged(false)
         }
 
         override fun onError(error: Int) {
             val errorMessage = getErrorText(error)
+            Log.e(TAG, "RecognitionListener -> onError: code=$error ($errorMessage)")
             onError("Error: $errorMessage")
             onListeningChanged(false)
         }
 
         override fun onResults(results: Bundle?) {
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            Log.d(TAG, "RecognitionListener -> onResults: matches=$matches")
             if (!matches.isNullOrEmpty()) {
                 onFinalResult(matches[0])
             }
@@ -379,12 +402,15 @@ private fun startListening(
 
         override fun onPartialResults(partialResults: Bundle?) {
             val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            Log.d(TAG, "RecognitionListener -> onPartialResults: matches=$matches")
             if (!matches.isNullOrEmpty()) {
                 onPartialResult(matches[0])
             }
         }
 
-        override fun onEvent(eventType: Int, params: Bundle?) {}
+        override fun onEvent(eventType: Int, params: Bundle?) {
+            Log.d(TAG, "RecognitionListener -> onEvent: eventType=$eventType")
+        }
     })
 
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -396,6 +422,7 @@ private fun startListening(
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     }
 
+    Log.d(TAG, "Calling recognizer.startListening(intent)")
     recognizer.startListening(intent)
     onStatusChanged("Listening...")
     onListeningChanged(true)
@@ -413,5 +440,13 @@ private fun getErrorText(errorCode: Int): String {
         SpeechRecognizer.ERROR_SERVER -> "Server error"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech input"
         else -> "Error code $errorCode"
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun SpeechToTextScreenPreview() {
+    SpeechRecognitionAppTheme {
+        SpeechToTextScreen()
     }
 }
