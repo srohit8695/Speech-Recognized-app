@@ -1,6 +1,7 @@
 package com.example.speechrecognitionapp
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -14,27 +15,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.content.ContextCompat
 import com.example.speechrecognitionapp.ui.theme.SpeechRecognitionAppTheme
 import java.util.Locale
@@ -58,29 +45,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Stateful Composable managing SpeechRecognizer state, permissions, and lifecycle.
+ */
 @Composable
 fun SpeechToTextScreen() {
     val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
 
-    // Base text accumulated from previous listening sessions
     var baseText by remember { mutableStateOf("") }
-    // Real-time partial text currently being spoken
     var partialText by remember { mutableStateOf("") }
-
     var statusText by remember { mutableStateOf("Ready") }
     var isListening by remember { mutableStateOf(false) }
 
     var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
 
-    // Combined text to display in UI
     val displayText = remember(baseText, partialText) {
         if (baseText.isEmpty()) partialText
         else if (partialText.isEmpty()) baseText
         else "$baseText $partialText"
     }
 
-    // Permission launcher for runtime RECORD_AUDIO permission
+    // Permission launcher for RECORD_AUDIO
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -113,224 +99,67 @@ fun SpeechToTextScreen() {
         }
     }
 
-    // Clean up SpeechRecognizer when Composable leaves composition
-    DisposableEffect(Unit) {
-        onDispose {
-            Log.d(TAG, "DisposableEffect: Destroying SpeechRecognizer")
-            speechRecognizer?.destroy()
-            speechRecognizer = null
+    // Destroy SpeechRecognizer on disposal
+    if (!isInspection) {
+        DisposableEffect(Unit) {
+            onDispose {
+                Log.d(TAG, "DisposableEffect: Destroying SpeechRecognizer")
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+            }
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Speech-to-Text POC", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+    SpeechToTextContent(
+        displayText = displayText,
+        statusText = statusText,
+        isListening = isListening,
+        onStartListening = {
+            if (isInspection) return@SpeechToTextContent
+            val permissionCheck = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
             )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Microphone Visual Indicator
-            Box(
-                modifier = Modifier
-                    .size(100.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isListening) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.primaryContainer
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isListening) Icons.Default.Mic else Icons.Default.MicOff,
-                    contentDescription = "Microphone Status Icon",
-                    modifier = Modifier.size(48.dp),
-                    tint = if (isListening) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary
-                )
-            }
-
-            // Listening Status Text Indicator
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = "Status: $statusText",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Display area for recognized speech
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 200.dp),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recognized Speech:",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (displayText.isNotEmpty()) {
-                            IconButton(onClick = {
-                                Log.d(TAG, "Clear Text clicked")
-                                baseText = ""
-                                partialText = ""
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear Recognized Text",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 120.dp),
-                        contentAlignment = Alignment.TopStart
-                    ) {
-                        if (displayText.isEmpty()) {
-                            Text(
-                                text = "Your spoken words will appear here...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.outline,
-                                textAlign = TextAlign.Start
-                            )
-                        } else {
-                            Text(
-                                text = displayText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(
-                    onClick = {
-                        Log.d(TAG, "Start Listening button clicked")
-                        val permissionCheck = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        )
-                        if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
-                            startListening(
-                                context = context,
-                                speechRecognizer = speechRecognizer,
-                                onRecognizerCreated = { speechRecognizer = it },
-                                onStatusChanged = { statusText = it },
-                                onListeningChanged = { isListening = it },
-                                onPartialResult = { partialText = it },
-                                onFinalResult = { finalSentence ->
-                                    baseText = if (baseText.isEmpty()) finalSentence else "$baseText $finalSentence"
-                                    partialText = ""
-                                },
-                                onError = { errorMsg ->
-                                    statusText = errorMsg
-                                    isListening = false
-                                    partialText = ""
-                                }
-                            )
-                        } else {
-                            Log.d(TAG, "Requesting RECORD_AUDIO permission")
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
+            if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+                startListening(
+                    context = context,
+                    speechRecognizer = speechRecognizer,
+                    onRecognizerCreated = { speechRecognizer = it },
+                    onStatusChanged = { statusText = it },
+                    onListeningChanged = { isListening = it },
+                    onPartialResult = { partialText = it },
+                    onFinalResult = { finalSentence ->
+                        baseText = if (baseText.isEmpty()) finalSentence else "$baseText $finalSentence"
+                        partialText = ""
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    enabled = !isListening,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(imageVector = Icons.Default.Mic, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Start Listening", fontSize = 15.sp)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        Log.d(TAG, "Stop Listening button clicked")
-                        speechRecognizer?.stopListening()
+                    onError = { errorMsg ->
+                        statusText = errorMsg
                         isListening = false
-                        statusText = "Ready"
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    enabled = isListening,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Stop Listening", fontSize = 15.sp)
-                }
+                        partialText = ""
+                    }
+                )
+            } else {
+                Log.d(TAG, "Requesting RECORD_AUDIO permission")
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-
-            // Clear Button
-            OutlinedButton(
-                onClick = {
-                    Log.d(TAG, "Clear Text button clicked")
-                    baseText = ""
-                    partialText = ""
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                enabled = displayText.isNotEmpty(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(imageVector = Icons.Default.Clear, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Clear Text", fontSize = 15.sp)
-            }
+        },
+        onStopListening = {
+            if (isInspection) return@SpeechToTextContent
+            Log.d(TAG, "Stop Listening button clicked")
+            speechRecognizer?.stopListening()
+            isListening = false
+            statusText = "Ready"
+        },
+        onClearText = {
+            Log.d(TAG, "Clear Text button clicked")
+            baseText = ""
+            partialText = ""
         }
-    }
+    )
 }
 
 private fun startListening(
-    context: android.content.Context,
+    context: Context,
     speechRecognizer: SpeechRecognizer?,
     onRecognizerCreated: (SpeechRecognizer) -> Unit,
     onStatusChanged: (String) -> Unit,
@@ -368,10 +197,7 @@ private fun startListening(
             onListeningChanged(true)
         }
 
-        override fun onRmsChanged(rmsdB: Float) {
-            // Uncomment if detailed audio level logs are required:
-//             Log.v(TAG, "RecognitionListener -> onRmsChanged: rmsdB=$rmsdB")
-        }
+        override fun onRmsChanged(rmsdB: Float) {}
 
         override fun onBufferReceived(buffer: ByteArray?) {
             Log.d(TAG, "RecognitionListener -> onBufferReceived: bufferSize=${buffer?.size ?: 0}")
@@ -440,13 +266,5 @@ private fun getErrorText(errorCode: Int): String {
         SpeechRecognizer.ERROR_SERVER -> "Server error"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech input"
         else -> "Error code $errorCode"
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun SpeechToTextScreenPreview() {
-    SpeechRecognitionAppTheme {
-        SpeechToTextScreen()
     }
 }
